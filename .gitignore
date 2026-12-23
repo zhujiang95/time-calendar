@@ -1,0 +1,14 @@
+# 构建中间产物
+android/build/
+
+# 打包产物（APK 通过 GitHub Releases 分发，不入库）
+dist/
+*.idsig
+
+# 签名密钥
+*.keystore
+
+# 本地临时产物
+index.html.zip
+.trae-html-share-packages/
+docker-data/
