@@ -253,12 +253,27 @@ function bindPeriodModal() {
   const startIpt = document.getElementById('periodStart');
   const lenIpt = document.getElementById('periodLen');
   const gapIpt = document.getElementById('periodGap');
+  const tip = document.getElementById('periodPredict');
+
+  // 预测摘要：下次经期/排卵日倒计时、易孕区间；未启用或数据异常时隐藏
+  function fillPredict() {
+    if (!tip) return;
+    const u = Period.upcoming && Period.upcoming();
+    if (!u) { tip.hidden = true; return; }
+    tip.hidden = false;
+    tip.innerHTML =
+      '今日处于<b class="pp-' + (u.phase || 'none') + '">' + ({ jing: '经期', luan: '排卵期（易孕）', ovd: '排卵日', pao: '卵泡期', huang: '黄体期' }[u.phase] || '—') + '</b>' +
+      ' · 下次经期 <b>' + u.periodDate + '</b>（' + (u.periodIn === 0 ? '明天' : u.periodIn + ' 天后') + '）' +
+      ' · 排卵日 <b>' + u.ovulDate + '</b>（' + (u.ovulIn === 0 ? '就是今天' : u.ovulIn + ' 天后') + '）' +
+      ' · 易孕期 <b>' + u.fertile + '</b>';
+  }
 
   document.getElementById('periodBtn').addEventListener('click', () => {
     const st = Period.settings;
     startIpt.value = st.start || '';
     lenIpt.value = st.periodDays || 5;
     gapIpt.value = st.cycleDays || 28;
+    fillPredict();
     mask.hidden = false;
   });
   document.getElementById('periodClose').addEventListener('click', () => { mask.hidden = true; });
@@ -272,11 +287,13 @@ function bindPeriodModal() {
       return;
     }
     Period.set(startIpt.value, Number(lenIpt.value), Number(gapIpt.value));
+    fillPredict(); // 修正周期参数后立即重算，日历角标随 refresh() 同步更新
     mask.hidden = true;
     refresh();
   });
   document.getElementById('periodClear').addEventListener('click', () => {
     Period.clear();
+    fillPredict();
     mask.hidden = true;
     refresh();
   });
@@ -343,22 +360,64 @@ function bindBirthdayModal() {
       alert('阳历生日和农历生日至少填一项');
       return;
     }
-    Birthday.add(name, solar, lunar);
-    nameIpt.value = '';
-    solarIpt.value = '';
-    monthSel.value = '';
-    daySel.value = '';
+    const note = document.getElementById('bdNote').value.trim();
+    if (editingB) {
+      Birthday.update(editingB, name, solar, lunar, note);
+      stopEditB();
+    } else {
+      Birthday.add(name, solar, lunar, note);
+      nameIpt.value = '';
+      solarIpt.value = '';
+      monthSel.value = '';
+      daySel.value = '';
+      document.getElementById('bdNote').value = '';
+    }
     renderBirthdayList();
     refresh();
   });
 
-  // 删除（事件委托，只绑一次）
+  // ---- 编辑状态：复用添加表单，按钮变「保存修改」，可取消 ----
+  let editingB = null;
+  const bdTip = document.getElementById('bdEditTip');
+  function startEditB(id) {
+    const b = Birthday.list.find(x => x.id === id);
+    if (!b) return;
+    editingB = id;
+    nameIpt.value = b.name;
+    solarIpt.value = b.solar ? `${new Date().getFullYear()}-${b.solar}` : '';
+    monthSel.value = b.lunar ? String(b.lunar.m) : '';
+    daySel.value = b.lunar ? String(b.lunar.d) : '';
+    document.getElementById('bdNote').value = b.note || '';
+    document.getElementById('birthdayAddBtn').textContent = '保存修改';
+    document.getElementById('bdCancelEdit').hidden = false;
+    bdTip.textContent = `正在编辑「${b.name}」：保存后自动更新全部年份的日历事件`;
+    bdTip.hidden = false;
+  }
+  function stopEditB() {
+    editingB = null;
+    nameIpt.value = '';
+    solarIpt.value = '';
+    monthSel.value = '';
+    daySel.value = '';
+    document.getElementById('bdNote').value = '';
+    document.getElementById('birthdayAddBtn').textContent = '添加';
+    document.getElementById('bdCancelEdit').hidden = true;
+    bdTip.hidden = true;
+  }
+  document.getElementById('bdCancelEdit').addEventListener('click', stopEditB);
+
+  // 删除 / 编辑（事件委托，只绑一次）
   document.getElementById('birthdayList').addEventListener('click', e => {
-    if (!e.target.classList.contains('b-del')) return;
     const item = e.target.closest('.entry-item');
-    Birthday.remove(item.dataset.id);
-    renderBirthdayList();
-    refresh();
+    if (!item) return;
+    if (e.target.classList.contains('b-del')) {
+      Birthday.remove(item.dataset.id);
+      if (editingB === item.dataset.id) stopEditB();
+      renderBirthdayList();
+      refresh();
+    } else if (e.target.classList.contains('b-edit')) {
+      startEditB(item.dataset.id);
+    }
   });
 
   // ---- 纪念日 ----
@@ -375,21 +434,63 @@ function bindBirthdayModal() {
       alert('阳历日期和农历日期至少填一项');
       return;
     }
-    Anniversary.add(name, solar, lunar);
-    annivNameIpt.value = '';
-    annivSolarIpt.value = '';
-    annivMonthSel.value = '';
-    annivDaySel.value = '';
+    const note = document.getElementById('annivNote').value.trim();
+    if (editingA) {
+      Anniversary.update(editingA, name, solar, lunar, note);
+      stopEditA();
+    } else {
+      Anniversary.add(name, solar, lunar, note);
+      annivNameIpt.value = '';
+      annivSolarIpt.value = '';
+      annivMonthSel.value = '';
+      annivDaySel.value = '';
+      document.getElementById('annivNote').value = '';
+    }
     renderAnniversaryList();
     refresh();
   });
 
+  // ---- 编辑状态：同生日 tab ----
+  let editingA = null;
+  const annivTip = document.getElementById('annivEditTip');
+  function startEditA(id) {
+    const b = Anniversary.list.find(x => x.id === id);
+    if (!b) return;
+    editingA = id;
+    annivNameIpt.value = b.name;
+    annivSolarIpt.value = b.solar ? `${new Date().getFullYear()}-${b.solar}` : '';
+    annivMonthSel.value = b.lunar ? String(b.lunar.m) : '';
+    annivDaySel.value = b.lunar ? String(b.lunar.d) : '';
+    document.getElementById('annivNote').value = b.note || '';
+    document.getElementById('annivAddBtn').textContent = '保存修改';
+    document.getElementById('annivCancelEdit').hidden = false;
+    annivTip.textContent = `正在编辑「${b.name}」：保存后自动更新全部年份的日历事件`;
+    annivTip.hidden = false;
+  }
+  function stopEditA() {
+    editingA = null;
+    annivNameIpt.value = '';
+    annivSolarIpt.value = '';
+    annivMonthSel.value = '';
+    annivDaySel.value = '';
+    document.getElementById('annivNote').value = '';
+    document.getElementById('annivAddBtn').textContent = '添加';
+    document.getElementById('annivCancelEdit').hidden = true;
+    annivTip.hidden = true;
+  }
+  document.getElementById('annivCancelEdit').addEventListener('click', stopEditA);
+
   document.getElementById('annivList').addEventListener('click', e => {
-    if (!e.target.classList.contains('b-del')) return;
     const item = e.target.closest('.entry-item');
-    Anniversary.remove(item.dataset.id);
-    renderAnniversaryList();
-    refresh();
+    if (!item) return;
+    if (e.target.classList.contains('b-del')) {
+      Anniversary.remove(item.dataset.id);
+      if (editingA === item.dataset.id) stopEditA();
+      renderAnniversaryList();
+      refresh();
+    } else if (e.target.classList.contains('b-edit')) {
+      startEditA(item.dataset.id);
+    }
   });
 }
 
@@ -408,9 +509,11 @@ function renderAnniversaryList() {
     if (b.lunar) {
       parts.push(`农历${Birthday.lunarMonthName(b.lunar.m)}${Birthday.lunarDayName(b.lunar.d)}`);
     }
+    if (b.note) parts.push(escapeHtml(b.note));
     return `<div class="entry-item" data-id="${b.id}">` +
       `<span class="e-text">${escapeHtml(b.name)}（${parts.join(' / ')}）</span>` +
-      `<span class="e-ops"><button class="b-del" title="删除">✕</button></span></div>`;
+      `<span class="e-ops"><button class="b-edit" title="编辑">✎</button>` +
+      `<button class="b-del" title="删除">✕</button></span></div>`;
   }).join('');
 }
 
@@ -429,9 +532,11 @@ function renderBirthdayList() {
     if (b.lunar) {
       parts.push(`农历${Birthday.lunarMonthName(b.lunar.m)}${Birthday.lunarDayName(b.lunar.d)}`);
     }
+    if (b.note) parts.push(escapeHtml(b.note));
     return `<div class="entry-item" data-id="${b.id}">` +
       `<span class="e-text">${escapeHtml(b.name)}（${parts.join(' / ')}）</span>` +
-      `<span class="e-ops"><button class="b-del" title="删除">✕</button></span></div>`;
+      `<span class="e-ops"><button class="b-edit" title="编辑">✎</button>` +
+      `<button class="b-del" title="删除">✕</button></span></div>`;
   }).join('');
 }
 

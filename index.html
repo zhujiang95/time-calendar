@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>时光日历</title>
-  <link rel="stylesheet" href="css/style.css?v=20261223c">
+  <link rel="stylesheet" href="css/style.css?v=20261230a">
   <!-- 暗夜模式：theme.js 在头部尽早执行（写入 data-theme 防闪白）；theme-dark.css 提供宿主通用暗色基座，独立部署 404 静默跳过 -->
   <script src="../../js/theme.js"></script>
   <link rel="stylesheet" href="../../css/theme-dark.css?v=1.0.1">
@@ -84,6 +84,7 @@
         </div>
         <div id="birthdayTab">
           <div id="birthdayList"></div>
+          <div class="form-tip edit-tip" id="bdEditTip" hidden></div>
           <div class="form-row">
             <label>姓名</label>
             <input id="bdName" placeholder="寿星姓名">
@@ -97,13 +98,19 @@
             <select id="bdLunarMonth"></select>
             <select id="bdLunarDay"></select>
           </div>
-          <div class="form-tip">阳历/农历至少填一项。每年生日当天日历右上角会显示 🎂 标记（鼠标悬停可见姓名）。</div>
+          <div class="form-row">
+            <label>备注</label>
+            <input id="bdNote" placeholder="可选，如：属兔 · 给TA买蛋糕">
+          </div>
+          <div class="form-tip">阳历/农历至少填一项。每年生日当天日历右上角会显示 🎂 标记（鼠标悬停可见姓名）；点列表 ✎ 可编辑，保存后自动更新已生成的日历事件。</div>
           <div class="form-ops">
             <button id="birthdayAddBtn">添加</button>
+            <button id="bdCancelEdit" hidden>取消编辑</button>
           </div>
         </div>
         <div id="annivTab" hidden>
           <div id="annivList"></div>
+          <div class="form-tip edit-tip" id="annivEditTip" hidden></div>
           <div class="form-row">
             <label>名称</label>
             <input id="annivName" placeholder="如：结婚纪念日">
@@ -117,9 +124,14 @@
             <select id="annivLunarMonth"></select>
             <select id="annivLunarDay"></select>
           </div>
-          <div class="form-tip">阳历/农历至少填一项。每年纪念日当天日历会自动添加 "❤️" 事项。</div>
+          <div class="form-row">
+            <label>备注</label>
+            <input id="annivNote" placeholder="可选，如：十周年">
+          </div>
+          <div class="form-tip">阳历/农历至少填一项。每年纪念日当天日历会自动添加 "❤️" 事项；点列表 ✎ 可编辑，保存后自动更新已生成的日历事件。</div>
           <div class="form-ops">
             <button id="annivAddBtn">添加</button>
+            <button id="annivCancelEdit" hidden>取消编辑</button>
           </div>
         </div>
       </div>
@@ -146,7 +158,8 @@
           <label>经期间隔天数</label>
           <input type="number" id="periodGap" min="20" max="60">
         </div>
-        <div class="form-tip">间隔天数 = 两次经期开始日的间隔（即月经周期）。角标含义：粉=经期 经、紫=排卵期 卵、蓝=卵泡期 泡、黄=黄体期 黄。</div>
+        <div class="form-tip" id="periodPredict" hidden></div>
+        <div class="form-tip">间隔天数 = 两次经期开始日的间隔（即月经周期）。角标含义：粉=经期 经、紫框=排卵期 卵、紫底=排卵日（加粗突出）、蓝=卵泡期 泡、黄=黄体期 黄。预测不准时修改「最近经期开始日期」或周期参数即可手动修正。</div>
         <div class="form-ops">
           <button id="periodSave">保存</button>
           <button id="periodClear">停用预测</button>
@@ -178,19 +191,19 @@
   </div>
 
   <!-- 集成模式：被小家庭宿主加载时提供 window.XJ（统一服务器配置/应用名）；独立部署时 404 静默跳过 -->
-  <script src="../../js/host.js?v=1.5.0"></script>
+  <script src="../../js/host.js?v=2.0.0"></script>
   <script src="js/lib/lunar.js?v=20261223a"></script>
   <script src="js/lib/html2canvas.min.js?v=20261223a"></script>
   <script src="js/lib/jspdf.umd.min.js?v=20261223a"></script>
   <script src="js/holiday-data.js?v=20261223a"></script>
-  <script src="js/storage.js?v=20261223a"></script>
-  <script src="js/period.js?v=20261223a"></script>
+  <script src="js/storage.js?v=20261227a"></script>
+  <script src="js/period.js?v=20261227a"></script>
   <script src="js/lunar.js?v=20261223a"></script>
-  <script src="js/view.js?v=20261223a"></script>
-  <script src="js/birthday.js?v=20261223a"></script>
-  <script src="js/anniversary.js?v=20261223a"></script>
-  <script src="js/modal.js?v=20261223a"></script>
+  <script src="js/view.js?v=20261227a"></script>
+  <script src="js/birthday.js?v=20261227a"></script>
+  <script src="js/anniversary.js?v=20261227a"></script>
+  <script src="js/modal.js?v=20261227a"></script>
   <script src="js/pdf.js?v=20261223a"></script>
-  <script src="js/app.js?v=20261223a"></script>
+  <script src="js/app.js?v=20261230a"></script>
 </body>
 </html>

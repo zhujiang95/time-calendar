@@ -74,6 +74,47 @@ const Period = {
     const ovEnd = Math.min(st.cycleDays, od + 1);
     if (day >= ovStart && day <= ovEnd) return 'luan';
     return day < ovStart ? 'pao' : 'huang';
+  },
+
+  // 是否为排卵日当天（与排卵期 'luan' 区分：日历用更醒目的实底标记）
+  ovulDay(ds) {
+    const st = this.settings;
+    if (!st.start) return false;
+    const diff = daysBetween(st.start, ds);
+    if (diff < 0) return false;
+    return (diff % st.cycleDays + 1) === (st.cycleDays - 14);
+  },
+
+  // 预测摘要（设置弹层提示用）：下次经期 / 排卵日倒计时与日期、易孕期区间、今日阶段
+  // 周期第 d 天（1 起）的日期 = start + (d-1) 天；排卵日 = 周期第 cycleDays-14 天
+  upcoming() {
+    const st = this.settings;
+    if (!st.start) return null;
+    const base = parseDs(st.start);
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const diff = Math.round((todayMs - base) / 86400000);       // 今天距 start 的天数（可为负）
+    if (diff < 0) return null;
+    const dayNumOf = n => base + n * 86400000;                  // 周期第 n+1 天的日期时间戳
+    const fmt = ms => {
+      const d = new Date(ms);
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    };
+    const k = Math.floor(diff / st.cycleDays) + 1;              // 当前所处周期轮次（下一次经期属于第 k 轮）
+    const npN = k * st.cycleDays;                               // 下次经期 = 第 k 轮第 1 天
+    let ovN = (k - 1) * st.cycleDays + (st.cycleDays - 14);     // 未来的排卵日（可能在本轮或下轮）
+    while (ovN - 1 - diff < 0) ovN += st.cycleDays;             // 本轮排卵日已过 → 顺延到下一轮
+    const od = st.cycleDays - 14;
+    const ovStart = Math.max(st.periodDays + 1, od - 4);
+    const ovEnd = Math.min(st.cycleDays, od + 1);
+    return {
+      periodIn: npN - 1 - diff,            // 距下次经期天数
+      periodDate: fmt(dayNumOf(npN - 1)),
+      ovulIn: ovN - 1 - diff,              // 距未来排卵日天数（>=0；当天为 0）
+      ovulDate: fmt(dayNumOf(ovN - 1)),
+      fertile: fmt(dayNumOf((k - 1) * st.cycleDays + ovStart - 1)) + ' ~ ' + fmt(dayNumOf((k - 1) * st.cycleDays + ovEnd - 1)),
+      phase: this.phase(fmt(todayMs))
+    };
   }
 };
 

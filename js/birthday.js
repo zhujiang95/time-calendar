@@ -1,7 +1,8 @@
 // ===== 生日管理模块 =====
 // 数据存在 localStorage（key: calendar-birthday-v1）：
-// [ { id, name, solar: 'MM-DD', lunar: { m, d } | null } ]
+// [ { id, name, solar: 'MM-DD', lunar: { m, d } | null, note? } ]
 // 阳历生日按月-日每年循环；农历生日通过 lunar-javascript 换算为当年阳历日期。
+// 生成到日历的事项带 refId 指回本记录，编辑/删除时按 refId 精确撤销重建（旧版事件按文本兜底）。
 
 const Birthday = {
   KEY: 'calendar-birthday-v1',
@@ -50,53 +51,95 @@ const Birthday = {
     this.yearCache = {};
   },
 
-  add(name, solar, lunar) {
-    this.list.push({ id: genId(), name: name, solar: solar, lunar: lunar });
+  add(name, solar, lunar, note) {
+    const rec = { id: genId(), name: name, solar: solar, lunar: lunar };
+    if (note) rec.note = note;
+    this.list.push(rec);
     this.save();
-    this.syncNotes(name, solar, lunar, 'add');
+    this.addEvents(rec);
+  },
+
+  // 编辑：先按 refId+旧文本撤销已生成事件，改完再按新日期/名称重建（全量年份）
+  update(id, name, solar, lunar, note) {
+    const b = this.list.find(x => x.id === id);
+    if (!b) return;
+    this.removeEvents(b);
+    b.name = name;
+    b.solar = solar;
+    b.lunar = lunar;
+    if (note) b.note = note; else delete b.note;
+    this.save();
+    this.addEvents(b);
   },
 
   remove(id) {
     const b = this.list.find(x => x.id === id);
-    if (b) {
-      this.syncNotes(b.name, b.solar, b.lunar, 'remove');
-      this.list = this.list.filter(x => x.id !== id);
-      this.save();
+    if (!b) return;
+    this.removeEvents(b);
+    this.list = this.list.filter(x => x.id !== id);
+    this.save();
+  },
+
+  // 生成文本："姓名生日🎂（备注可选）"
+  textOf(b) {
+    return b.name + '生日🎂' + (b.note ? '（' + b.note + '）' : '');
+  },
+
+  // 撤销某条生日生成的全部事项：按 refId 精确匹配；
+  // 旧版本事件无 refId，按旧文本兜底清理（改名/历史数据升级场景）
+  removeEvents(b) {
+    const legacyTxt = b.name + '生日🎂';
+    let changed = false;
+    for (const ds of Object.keys(Store.data)) {
+      const list = Store.data[ds];
+      const kept = list.filter(e => {
+        if (e && e.refId === b.id) return false;
+        if (e && !e.refId && e.text === legacyTxt) return false;
+        return true;
+      });
+      if (kept.length !== list.length) {
+        if (kept.length) Store.data[ds] = kept;
+        else delete Store.data[ds];
+        changed = true;
+      }
+    }
+    if (changed) {
+      Store.save();
+      Store.bump();
     }
   },
 
-  // 生日自动同步为当天事项："xxx生日🎂"，写入全部可选年份，
-  // 删除生日时一并移除（避免日历上残留）
-  syncNotes(name, solar, lunar, action) {
-    const txt = name + '生日🎂';
+  // 按当前名称/日期重建全部年份的事项（带 refId 关联，编辑/删除可精确撤销）
+  addEvents(b) {
+    const txt = this.textOf(b);
     let changed = false;
     for (let y = YEAR_MIN; y <= YEAR_MAX; y++) {
       const dates = [];
-      if (solar) dates.push(`${y}-${solar}`);
-      if (lunar) {
+      if (b.solar) dates.push(`${y}-${b.solar}`);
+      if (b.lunar) {
         for (const ly of [y - 1, y]) {
           try {
-            const s = Lunar.fromYmd(ly, lunar.m, lunar.d).getSolar();
+            const s = Lunar.fromYmd(ly, b.lunar.m, b.lunar.d).getSolar();
             if (s.getYear() === y) {
               dates.push(`${y}-${pad(s.getMonth())}-${pad(s.getDay())}`);
             }
-          } catch (e) { /* 该农历月无此日，跳过 */ }
+          } catch (e) { /* 该农历月无此日（如小月三十），跳过 */ }
         }
       }
       for (const ds of dates) {
         const list = Store.data[ds] || (Store.data[ds] = []);
-        const exists = list.some(e => e.text === txt);
-        if (action === 'add' && !exists) {
-          list.push({ id: genId(), text: txt });
+        const exists = list.some(e => e.refId === b.id || e.text === txt);
+        if (!exists) {
+          list.push({ id: genId(), text: txt, refId: b.id });
           changed = true;
-        } else if (action === 'remove' && exists) {
-          Store.data[ds] = list.filter(e => e.text !== txt);
-          changed = true;
+        } else {
+          // 旧事件（无 refId 但文本一致）补挂 refId，升级为可精确撤销
+          const old = list.find(e => !e.refId && e.text === txt);
+          if (old) { old.refId = b.id; changed = true; }
         }
       }
     }
     if (changed) {
-      // 清理空日期并统一落盘（一次 save/bump，避免上百次写）
       for (const k of Object.keys(Store.data)) {
         if (Store.data[k].length === 0) delete Store.data[k];
       }

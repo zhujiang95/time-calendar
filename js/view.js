@@ -24,8 +24,8 @@ function escapeHtml(s) {
 }
 
 // 生成日期格子的公共片段（年/月视图用）
-const PHASE_CHAR = { jing: '经', luan: '卵', pao: '泡', huang: '黄' };
-const PHASE_NAME = { jing: '经期', luan: '排卵期', pao: '卵泡期', huang: '黄体期' };
+const PHASE_CHAR = { jing: '经', luan: '卵', ovd: '卵', pao: '泡', huang: '黄' };
+const PHASE_NAME = { jing: '经期', luan: '排卵期（易孕）', ovd: '排卵日', pao: '卵泡期', huang: '黄体期' };
 
 function dayCellHtml(y, m, d, size) {
   const ds = dateStr(y, m, d);
@@ -42,7 +42,8 @@ function dayCellHtml(y, m, d, size) {
     inner = `<div class="note">${notes.map(n => escapeHtml(n.text)).join('<br>')}</div>`;
   }
   const wdCls = wd === 0 ? ' sun we-sun' : wd === 6 ? ' sat we-sat' : '';
-  return `<div class="day-cell${wdCls}" data-date="${ds}">` +
+  const todayCls = ds === todayStr() ? ' today' : '';
+  return `<div class="day-cell${todayCls}${wdCls}" data-date="${ds}">` +
     `<span class="d${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}">${d}</span>` +
     lunarLineHtml(y, m, d, size) +
     cellBadgesHtml(y, m, d) +
@@ -57,7 +58,10 @@ function cellBadgesHtml(y, m, d) {
     ? (lu.holiday === 'rest' ? '<i class="rest" title="放假">休</i>'
                              : '<i class="work" title="调休上班">班</i>')
     : '';
-  const ph = typeof Period !== 'undefined' ? Period.phase(ds) : null;
+  // 经期/排卵标记：排卵日当天用醒目的 ph-ovd（实底加粗），其余阶段按常规色
+  const rawPh = typeof Period !== 'undefined' ? Period.phase(ds) : null;
+  const isOvD = typeof Period !== 'undefined' && Period.ovulDay && Period.ovulDay(ds);
+  const ph = rawPh === 'luan' && isOvD ? 'ovd' : rawPh;
   const phase = ph ? `<i class="phase ph-${ph}" title="${PHASE_NAME[ph]}">${PHASE_CHAR[ph]}</i>` : '';
   const who = typeof Birthday !== 'undefined' ? Birthday.getFor(ds) : null;
   const cake = who ? `<i class="cake" title="生日：${escapeHtml(who)}">🎂</i>` : '';
@@ -137,8 +141,9 @@ function renderWeek(main) {
     const isToday = ds === todayStr();
     const lu = LunarCal.get(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
     const lunarTxt = lu ? (lu.festival || lu.day) : '';
-    const ph = Period.phase(ds);
-    const phaseTxt = ph ? `<span class="week-phase ph-${ph}" title="${PHASE_NAME[ph]}">${PHASE_CHAR[ph]}</span>` : '';
+    const rawPh = Period.phase(ds);
+    const phKey = rawPh === 'luan' && Period.ovulDay && Period.ovulDay(ds) ? 'ovd' : rawPh;
+    const phaseTxt = phKey ? `<span class="week-phase ph-${phKey}" title="${PHASE_NAME[phKey]}">${PHASE_CHAR[phKey]}</span>` : '';
     const who = Birthday.getFor(ds);
     const cakeTxt = who ? `<span class="week-cake" title="生日：${escapeHtml(who)}">🎂</span>` : '';
     html += `<div class="week-col${isToday ? ' today' : ''}" data-date="${ds}">` +

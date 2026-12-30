@@ -1,6 +1,7 @@
 /* ===== 年度计划日历 - 基础样式（Demo 先保证可用，后续迭代美化） ===== */
 :root {
   --cell-w: 72px;      /* 年视图格子宽度 */
+  --page-bg: #f5f2ea;  /* 页面底色（暗夜由 html[data-theme="dark"] 覆盖） */
   --border: #d8d2c4;
   --ink: #3a3630;
   --red: #d0503c;
@@ -17,7 +18,7 @@ body {
   flex-direction: column;
   font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
   color: var(--ink);
-  background: #f5f2ea;
+  background: var(--page-bg);
   overflow: hidden;
 }
 
@@ -131,6 +132,38 @@ button:hover { background: #f0ece0; }
   flex: 1;
   overflow: auto; /* 滚动容器：横向滚动条贴视口底部 */
   -webkit-overflow-scrolling: touch;
+  position: relative; /* 跟手翻页邻页 overlay 的定位基准 */
+}
+
+/* 跟手翻页（req8）：邻页绝对定位贴边跟随当前页位移；跟手期间隐藏溢出并禁掉格子点击 */
+#main.swiping { overflow: hidden; }
+#main.swiping .day-cell, #main.swiping .week-col { pointer-events: none; }
+.swipe-page {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--page-bg);
+  overflow: hidden;
+  will-change: transform;
+}
+.swipe-cur { position: relative; z-index: 1; will-change: transform; }
+
+/* 周期切换过渡（箭头/下拉翻页）：新周期按方向更柔和地滑入+淡入——
+   稍长时长 + 减速缓动，滑入距离加大，观感更顺滑不生硬；
+   动画期间隐藏溢出，避免 translateX 撑出瞬时滚动条 */
+#main.nav-anim { overflow: hidden; }
+#main.anim-next { animation: cal-slide-next .42s cubic-bezier(.22,.61,.36,1) both; }
+#main.anim-prev { animation: cal-slide-prev .42s cubic-bezier(.22,.61,.36,1) both; }
+@keyframes cal-slide-next {
+  from { opacity: 0; transform: translateX(56px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes cal-slide-prev {
+  from { opacity: 0; transform: translateX(-56px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #main.anim-next, #main.anim-prev { animation: none; }
 }
 .year-view { padding: 10px; }
 
@@ -198,6 +231,9 @@ button:hover { background: #f0ece0; }
 .day-cell.we-sun { background: #fdecec; }
 .day-cell.we-sat { background: #eaf1fc; }
 .day-cell:hover { outline: 2px solid var(--ink); outline-offset: -2px; z-index: 1; }
+/* 今天：红框高亮 + 日期数字标红（年/月视图；周视图为 .week-col.today） */
+.day-cell.today { outline: 2px solid var(--red); outline-offset: -2px; }
+.day-cell.today .d { color: var(--red); }
 
 .day-cell .d { font-size: 12px; font-weight: bold; }
 .day-cell .d.sun { color: var(--red); }
@@ -247,9 +283,12 @@ button:hover { background: #f0ece0; }
 .day-cell .rest { color: var(--red); border: 1px solid var(--red); }
 .day-cell .work { color: var(--blue); border: 1px solid var(--blue); }
 .day-cell .cake { font-size: 9px; border: none; background: none; }
-/* 经期阶段角标：经(粉) 卵(紫) 泡(蓝) 黄(黄) */
+/* 经期阶段角标：经(粉) 卵(紫) 泡(蓝) 黄(黄)；排卵日(实底紫、加粗)
+   注意：.day-cell .badges i 的白底 (0,2,1) 会压过单类名 (0,1,0)，故 ph-ovd 用带上下文的高特异性选择器 */
+.day-cell .badges i.ph-ovd { color: #fff; background: #8e44c9; border: 1px solid #8e44c9; font-weight: 700; }
 .ph-jing { color: #e05a8a; border: 1px solid #e05a8a; }
 .ph-luan { color: #8e44c9; border: 1px solid #8e44c9; }
+.ph-ovd  { color: #fff; background: #8e44c9; border: 1px solid #8e44c9; font-weight: 700; }
 .ph-pao  { color: var(--blue); border: 1px solid var(--blue); }
 .ph-huang { color: #c99400; border: 1px solid #c99400; }
 .week-phase {
@@ -263,6 +302,7 @@ button:hover { background: #f0ece0; }
   text-align: center;
   background: #fff;
 }
+.week-phase.ph-ovd { color: #fff; background: #8e44c9; border-color: #8e44c9; } /* 排卵日实底（周视图白底同特异性靠后者会赢，需显式覆盖） */
 
 /* ===== 月视图 ===== */
 .month-view { padding: 12px; }
@@ -546,12 +586,30 @@ button:hover { background: #f0ece0; }
   color: #fff;
   font-weight: 600;
 }
+/* 经期预测摘要条（设置弹层内）：阶段着色 + 关键数字强调 */
+#periodPredict { background: #f6eefc; border-radius: 10px; padding: 8px 10px; line-height: 1.7; }
+#periodPredict b { color: #8e44c9; }
+#periodPredict .pp-jing { color: #e05a8a; }
+#periodPredict .pp-ovd, #periodPredict .pp-luan { color: #8e44c9; }
+html[data-theme="dark"] #periodPredict { background: #2e2736; }
+html[data-theme="dark"] #periodPredict b { color: #b483e6; }
+
 .form-tip {
   font-size: 11px;
   line-height: 1.5;
   color: #999;
   margin-top: 4px;
 }
+/* 编辑状态提示条（生日/纪念日编辑复用添加表单） */
+.edit-tip {
+  color: var(--red, #c0392b);
+  font-weight: 600;
+  background: rgba(192, 57, 43, .07);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+/* 生日/纪念日列表的编辑按钮（与删除按钮并排） */
+.b-edit { color: var(--blue, #4a7dbd); }
 
 /* ===== 暗夜模式专项覆盖 ===== */
 /* 作用域 html[data-theme="dark"]（由宿主 ../../js/theme.js 写入；独立打开无该属性走亮色）。
@@ -562,9 +620,10 @@ html[data-theme="dark"] {
   --ink: #e8e4dc;
   --red: #e07a6a;
   --blue: #7aa7e0;
+  --page-bg: #161311;
   color-scheme: dark; /* 原生滚动条/下拉/日期控件随暗色 */
 }
-html[data-theme="dark"] body { background: #161311; } /* 原 #f5f2ea 米白底 */
+html[data-theme="dark"] body { background: var(--page-bg); } /* 原 #f5f2ea 米白底 */
 
 /* 工具栏与按钮 */
 html[data-theme="dark"] .toolbar { background: #201c17; } /* 原 #fffdf7 */
@@ -596,6 +655,8 @@ html[data-theme="dark"] .week-phase { background: #332c24; } /* 角标白底→�
 /* 经期角标暗色提亮保语义（泡=蓝已随 --blue 重映射，不重复覆盖） */
 html[data-theme="dark"] .ph-jing { color: #ef86a6; border-color: #ef86a6; } /* 原 #e05a8a */
 html[data-theme="dark"] .ph-luan { color: #b483e6; border-color: #b483e6; } /* 原 #8e44c9 */
+html[data-theme="dark"] .day-cell .badges i.ph-ovd,
+html[data-theme="dark"] .week-phase.ph-ovd { color: #fff; background: #9a5cd6; border-color: #b483e6; } /* 排卵日实底（高特异性压过角标暗底） */
 html[data-theme="dark"] .ph-huang { color: #dfae4e; border-color: #dfae4e; } /* 原 #c99400 */
 
 /* 月视图 / 周视图容器 */

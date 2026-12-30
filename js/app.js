@@ -13,13 +13,188 @@ const state = {
 const ZOOM_MIN = 50, ZOOM_MAX = 1000, ZOOM_STEP = 10;
 const ZOOM_PRESETS = [50, 75, 100, 150, 200, 300, 400, 500, 750, 1000];
 
+// 周期切换动画（2026-12-27 req8 跟手翻页；2026-12-30 按钮翻页换更柔和的缓动长滑入）：
+// - 按钮/下拉翻页：navigate 记录方向，refresh 重渲染后按方向滑入+淡入（.42s 柔和缓动）
+// - 触屏横滑：跟手翻页——touchmove 实时位移当前页并预渲染相邻周期贴边跟随，
+//   松手按位移/速度判定提交（整屏滑出后换入已渲染邻页，无二次渲染无白屏）或回弹；
+//   年视图内容超宽，横滑留给原生滚动（不切年，仅按钮/下拉翻年）；
+//   动画/换页期间 navBusy 锁防重复触发；纵向滚动、双指缩放、弹窗点击不冲突
+let lastNav = 0;
+let navBusy = false; // 翻页动画或跟手过程中为 true：拦截新 navigate / 新手势
+
+function playNavAnim() {
+  if (!lastNav) return;
+  const cls = lastNav > 0 ? 'anim-next' : 'anim-prev';
+  lastNav = 0;
+  navBusy = true;
+  main.classList.remove('nav-anim', 'anim-next', 'anim-prev');
+  void main.offsetWidth; // 强制 reflow：连续快速翻页也能重放动画
+  main.classList.add('nav-anim', cls);
+  setTimeout(() => { navBusy = false; }, 480); // 兜底：animationend 丢失时也能解锁
+}
+
+// 动画结束清理（恢复滚动条；只认容器自身动画，忽略子元素动画冒泡）
+main.addEventListener('animationend', e => {
+  if (e.target === main) {
+    main.classList.remove('nav-anim', 'anim-next', 'anim-prev');
+    navBusy = false;
+  }
+});
+
+// ===== 跟手翻页引擎（触屏横滑，年/月/周通用；req8 小米日历式）=====
+const SW_ENTER = 12; // 进入跟手的横向位移阈值 px
+const SW_VEL = 0.5;  // 快速轻扫速度阈值 px/ms
+let sw = null;             // 跟手会话
+let swipeClickLock = false; // 跟手翻页后吞掉紧随的 click，防误开日期弹窗
+
+// 与 navigate 同一套边界钳制；返回相邻周期的 state 增量或 null（越界不可翻）
+function neighborState(dir) {
+  if (state.view === 'year') {
+    const y = state.year + dir;
+    return (y >= YEAR_MIN && y <= YEAR_MAX) ? { year: y } : null;
+  }
+  if (state.view === 'month') {
+    let m = state.month + dir, y = state.year;
+    if (m < 1) { m = 12; y--; }
+    if (m > 12) { m = 1; y++; }
+    return (y >= YEAR_MIN && y <= YEAR_MAX) ? { year: y, month: m } : null;
+  }
+  const d = state.weekAnchor;
+  const nd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + dir * 7);
+  return (nd.getFullYear() >= YEAR_MIN && nd.getFullYear() <= YEAR_MAX) ? { weekAnchor: nd } : null;
+}
+
+// 预渲染相邻周期到独立节点（临时借用 state，渲染完立即还原；不触碰当前 DOM）
+function renderNeighbor(dir) {
+  const ns = neighborState(dir);
+  if (!ns) return null;
+  const bak = { year: state.year, month: state.month, weekAnchor: state.weekAnchor };
+  Object.assign(state, ns);
+  const el = document.createElement('div');
+  el.className = 'swipe-page';
+  if (state.view === 'year') renderYear(el);
+  else if (state.view === 'month') renderMonth(el);
+  else renderWeek(el);
+  Object.assign(state, bak);
+  return el;
+}
+
+// 当前页跟手位移；邻页从对应侧贴边跟随；无邻页（越界）时位移减半示阻力
+function swipeTransform(dx) {
+  const w = main.clientWidth || 1;
+  const d = sw.nextEl ? dx : dx / 3;
+  if (sw.curEl) sw.curEl.style.transform = 'translateX(' + d + 'px)';
+  if (sw.nextEl) sw.nextEl.style.transform =
+    'translateX(' + (dx < 0 ? w + d : d - w) + 'px)';
+  sw.dx = d;
+}
+
+function swipeStartOk(x, y) {
+  if (navBusy || sw) return false;
+  sw = { x0: x, y0: y, t0: Date.now(), dx: 0, dir: 0, follow: false, curEl: null, nextEl: null };
+  return true;
+}
+
+function swipeMoveTo(x, y, e) {
+  if (!sw) return;
+  const dx = x - sw.x0, dy = y - sw.y0;
+  if (!sw.follow) {
+    if (Math.abs(dx) < SW_ENTER) return;
+    if (Math.abs(dy) > Math.abs(dx)) { sw = null; return; } // 纵向意图 → 交还滚动
+    if (state.view === 'year') { sw = null; return; } // 年视图内容超宽：横滑留给原生滚动，不切年
+    sw.follow = true;
+    sw.dir = dx < 0 ? 1 : -1;
+    main.classList.add('swiping');
+    sw.curEl = main.firstElementChild;
+    if (sw.curEl) sw.curEl.classList.add('swipe-cur');
+    sw.nextEl = renderNeighbor(sw.dir);
+    if (sw.nextEl) main.appendChild(sw.nextEl);
+  }
+  swipeTransform(dx);
+  if (e && e.cancelable) e.preventDefault(); // 跟手期间拦截滚动（move 监听非 passive）
+}
+
+function swipeFinish(x, y) {
+  if (!sw) return;
+  const s = sw;
+  sw = null;
+  if (!s.follow) return;
+  const dt = Date.now() - s.t0;
+  const vel = s.dx / Math.max(1, dt);
+  const w = main.clientWidth || 1;
+  // 提交条件：位移超过阈值（约 15% 宽，且不低于 70px）或快速轻扫
+  const commit = s.nextEl &&
+    (Math.abs(s.dx) > Math.max(70, w * 0.15) || Math.abs(vel) > SW_VEL);
+  main.classList.remove('swiping');
+  if (commit) {
+    navBusy = true;
+    swipeClickLock = true;
+    const target = s.dir === 1 ? -w : w;
+    if (s.curEl) {
+      s.curEl.style.transition = 'transform .18s ease-out';
+      s.curEl.style.transform = 'translateX(' + target + 'px)';
+    }
+    s.nextEl.style.transition = 'transform .18s ease-out';
+    s.nextEl.style.transform = 'translateX(0)';
+    setTimeout(() => swipeCommit(s.nextEl, s.dir), 190);
+  } else {
+    // 回弹：位移不足或速度不够，回到当前页
+    swipeClickLock = Math.abs(s.dx) > SW_ENTER;
+    const ease = 'transform .22s cubic-bezier(.25,.8,.35,1)';
+    if (s.curEl) {
+      s.curEl.style.transition = ease;
+      s.curEl.style.transform = 'translateX(0)';
+    }
+    if (s.nextEl) {
+      const back = s.dir === 1 ? w : -w;
+      s.nextEl.style.transition = ease;
+      s.nextEl.style.transform = 'translateX(' + back + 'px)';
+      setTimeout(() => s.nextEl.remove(), 240);
+    }
+    setTimeout(() => {
+      if (s.curEl) { s.curEl.style.transition = ''; s.curEl.classList.remove('swipe-cur'); }
+    }, 240);
+  }
+}
+
+// 提交换页：state 切到邻页、直接换入已渲染节点（不二次渲染，无闪烁无白屏）；
+// 换页后保持选中状态与筛选（周期锚点即状态，筛选存 Store 不受翻页影响）
+function swipeCommit(nextEl, dir) {
+  const ns = neighborState(dir);
+  if (ns) Object.assign(state, ns);
+  main.classList.remove('nav-anim', 'anim-next', 'anim-prev');
+  main.innerHTML = '';
+  nextEl.classList.remove('swipe-page');
+  nextEl.style.transform = '';
+  main.appendChild(nextEl);
+  main.scrollTop = 0;
+  navBusy = false;
+  updateTitle();
+  applyZoom();
+  localStorage.setItem('calendar-view-state', JSON.stringify({
+    view: state.view, year: state.year, month: state.month, zoom: state.zoom
+  }));
+}
+
+// 取消跟手（第二根手指落下/系统打断/外部刷新）：立即复位不留残影
+function swipeAbort() {
+  if (!sw) return;
+  const s = sw;
+  sw = null;
+  main.classList.remove('swiping');
+  if (s.curEl) { s.curEl.style.transform = ''; s.curEl.classList.remove('swipe-cur'); }
+  if (s.nextEl) s.nextEl.remove();
+}
+
 // ===== 渲染调度 =====
 function refresh() {
+  if (sw && sw.follow) swipeAbort(); // 外部触发的刷新打断跟手：先复位再重渲染
   switch (state.view) {
     case 'year': renderYear(main); break;
     case 'month': renderMonth(main); break;
     case 'week': renderWeek(main); break;
   }
+  playNavAnim();
   updateTitle();
   applyZoom(); // 切视图时同步缩放状态（月/周视图不缩放）
   localStorage.setItem('calendar-view-state', JSON.stringify({
@@ -163,8 +338,33 @@ function bindEvents() {
   }, { passive: false });
   main.addEventListener('touchend', () => { pinchDist = 0; });
 
+  // 左右滑动切换周期（跟手翻页 req8）：横向意图明确后进入跟手，松手按位移/速度提交或回弹；
+  // 纵向滚动/双指缩放不冲突（纵向位移大或第二根手指落下即中止跟手）
+  main.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      swipeStartOk(e.touches[0].clientX, e.touches[0].clientY);
+      return;
+    }
+    if (sw && sw.follow) swipeAbort(); // 双指（缩放）落下 → 中止跟手
+    sw = null;
+  }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (!sw || e.touches.length !== 1) return;
+    swipeMoveTo(e.touches[0].clientX, e.touches[0].clientY, e);
+  }, { passive: false });
+  main.addEventListener('touchend', e => {
+    if (!sw) return;
+    const t = e.changedTouches[0];
+    swipeFinish(t.clientX, t.clientY);
+  }, { passive: true });
+  main.addEventListener('touchcancel', () => {
+    if (sw && sw.follow) swipeAbort();
+    sw = null;
+  });
+
   // 日期点击 → 弹窗；月头点击 → 跳转月视图
   main.addEventListener('click', e => {
+    if (swipeClickLock) { swipeClickLock = false; return; } // 跟手翻页后的合成点击不触发弹窗
     const head = e.target.closest('.month-head');
     if (head) {
       state.view = 'month';
@@ -201,6 +401,7 @@ function bindEvents() {
 }
 
 function navigate(dir) {
+  if (navBusy) return; // 翻页动画/跟手过程中禁止重复触发
   if (state.view === 'year') {
     state.year = Math.min(YEAR_MAX, Math.max(YEAR_MIN, state.year + dir));
   } else if (state.view === 'month') {
@@ -220,6 +421,7 @@ function navigate(dir) {
       state.weekAnchor = next;
     }
   }
+  lastNav = dir; // 供 refresh 渲染后播放方向过渡动画
   refresh();
 }
 
